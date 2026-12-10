@@ -73,9 +73,9 @@ A *checkable claim* is a statement that the code can confirm or deny: a path, a 
 
 It reads first the notes an agent reads on every task: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, and the rules for Cursor, Copilot and the like. Then it reads the root's other notes, starting with the README. Then come skills and commands, which an agent opens only for one kind of task, and then the rest, nearest the root first.
 
-A run stops at 8 agent calls, so it stays cheap. A note of up to 8 KB takes one call, and a longer one takes one call for each 8 KB. The report names every note it left unread, so nobody takes the count for the whole repository.
+A run stops at 8 agent calls, so it stays cheap. One call holds up to 8 KB of notes: a long note takes several calls, and short notes share one. The report names every note it left unread, so nobody takes the count for the whole repository.
 
-It never reads changelogs, licences, a code of conduct, or notes inside vendored code.
+It never reads changelogs, licences, a code of conduct, test fixtures, or notes inside vendored code.
 
 ## What is measured, and what is not
 

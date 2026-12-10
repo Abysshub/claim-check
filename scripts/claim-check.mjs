@@ -10,7 +10,8 @@
  * Run it inside a git repository. It reads one commit (HEAD, or --ref), never
  * the working folder, and changes nothing. With no note named it reads the
  * agent files first, then the README and the docs, up to --limit agent calls
- * (8 by default); --all lifts the cap, and named notes are read in full. The
+ * (8 by default); short notes share a call. --all lifts the cap, and named
+ * notes are read in full. The
  * report goes to standard output and ends with one line, "N of M checkable
  * claims false"; progress goes to standard error. --dry-run shows what a run
  * would read and calls no agent. --json saves every verdict, and `compare`
@@ -23,9 +24,9 @@ import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
 
 import { claudeAgent, Stop } from "./agent.mjs";
-import { checkPart } from "./check.mjs";
+import { checkCall } from "./check.mjs";
 import { candidates, plan } from "./documents.mjs";
-import { compare, markdown, preview, tally, terminal } from "./report.mjs";
+import { compare, markdown, plural, preview, tally, terminal } from "./report.mjs";
 import { buildRoom, git, tracked } from "./room.mjs";
 import { PART_BYTES, prepare } from "./statements.mjs";
 
@@ -56,7 +57,7 @@ function parseArgs(argv) {
 
 /**
  * @param {string[]} argv
- * @param {{ agent?: import("./agent.mjs").Agent, cwd?: string, out?: (text: string) => void, log?: (line: string) => void }} deps
+ * @param {{ agent?: import("./agent.mjs").Agent, cwd?: string, out?: (text: string) => void, log?: (line: string) => void, partBytes?: number }} deps
  */
 export async function main(argv, deps = {}) {
   const out = deps.out ?? ((text) => process.stdout.write(text));
@@ -114,10 +115,11 @@ export async function main(argv, deps = {}) {
 
   const capped = !named.length && !flags.has("all");
   const order = named.length ? named : candidates(files.map((f) => f.path));
-  const { read, unread } = plan(order, capped ? limit : Infinity, (path) => sizes.get(path), (path) => prepare(git(dir, "show", `${ref}:${path}`)), PART_BYTES);
+  const partBytes = deps.partBytes ?? PART_BYTES;
+  const { read, unread, calls } = plan(order, capped ? limit : Infinity, (path) => sizes.get(path), (path, base) => prepare(git(dir, "show", `${ref}:${path}`), partBytes, base), partBytes);
 
   if (flags.has("dry-run")) {
-    out(preview({ repo: basename(dir), commit, model, limit, read: read.map((n) => ({ path: n.path, calls: n.cut.parts.length, statements: n.cut.statements.length })), unread }));
+    out(preview({ repo: basename(dir), commit, model, limit, calls: calls.length, read: read.map((n) => ({ path: n.path, statements: n.cut.statements.length })), unread }));
     return 0;
   }
 
@@ -138,28 +140,30 @@ export async function main(argv, deps = {}) {
     cost: 0,
     seconds: 0,
   };
+  /** Each statement by its mark: a note's marks start after its `base`. */
+  const byMark = new Map(read.flatMap((n, at) => result.notes[at].statements.map((s) => [n.cut.base + s.id, s])));
 
-  const queue = read.flatMap((n, at) => n.cut.parts.map((part, k) => ({ at, path: n.path, part, label: n.cut.parts.length > 1 ? `part ${k + 1} of ${n.cut.parts.length}, lines ${part.from} to ${part.to}` : "" })));
+  const queue = [...calls];
   const total = queue.length;
   let stopped = "";
   if (total) {
-    log(`claim-check: ${basename(dir)} at ${commit}. Reading ${read.length} of ${order.length} notes in ${total} agent calls, on ${model}. This takes some minutes.`);
+    log(`claim-check: ${basename(dir)} at ${commit}. Reading ${plural(read.length, "note")} in ${plural(total, "agent call")}, on ${model}. This takes some minutes.`);
     const agent = deps.agent ?? claudeAgent({ model, maxTurns });
     const { room, removed, submodules } = buildRoom(dir, ref);
     const models = new Set();
     let done = 0;
     try {
       const worker = async () => {
-        for (let job = queue.shift(); job && !stopped; job = queue.shift()) {
-          const checked = await checkPart(agent, { room, path: job.path, part: job.label, note: job.part.text, ids: job.part.ids, removed, submodules, turns: maxTurns - 5 });
-          const byId = new Map(result.notes[job.at].statements.map((s) => [s.id, s]));
-          for (const [id, answer] of checked.answers) Object.assign(byId.get(id), answer);
+        for (let call = queue.shift(); call && !stopped; call = queue.shift()) {
+          const checked = await checkCall(agent, { room, pieces: call.pieces, removed, submodules, turns: maxTurns - 5 });
+          for (const [mark, answer] of checked.answers) Object.assign(byMark.get(mark), answer);
           result.calls += checked.calls;
           result.cost += checked.cost;
           for (const m of checked.models) models.add(m);
           const verdicts = [...checked.answers.values()];
           const n = (v) => verdicts.filter((a) => a.verdict === v).length;
-          log(`  ${++done}/${total} ${job.path}${job.label ? ` (${job.label})` : ""}: ${n("true")} true, ${n("false")} false${n("unanswered") ? `, ${n("unanswered")} unanswered` : ""}`);
+          const names = call.pieces.map((p) => `${p.path}${p.label ? ` (${p.label})` : ""}`);
+          log(`  ${++done}/${total} ${names.slice(0, 2).join(", ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}: ${n("true")} true, ${n("false")} false${n("unanswered") ? `, ${n("unanswered")} unanswered` : ""}`);
         }
       };
       await Promise.all(Array.from({ length: jobs }, () => worker().catch((e) => {

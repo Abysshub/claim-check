@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import { Stop } from "../scripts/agent.mjs";
-import { asked, commit, git, judging, NOTES, pathOf, repository, run, TRUTH } from "./helpers.mjs";
+import { asked, commit, git, judging, NOTES, notesOf, pathsOf, repository, run, SMALL, TRUTH } from "./helpers.mjs";
 
 describe("a run", () => {
   it("shows each false claim with its place, what the note says and what the code says, and ends with the one line", async () => {
@@ -27,7 +27,7 @@ describe("a run", () => {
     const rooms = new Set(seen.map((s) => s.room));
     assert.equal(rooms.size, 1);
     assert.equal(existsSync([...rooms][0]), false, "the room is removed after the run");
-    const prompt = seen.find((s) => pathOf(s.prompt) === "CLAUDE.md").prompt;
+    const { prompt } = seen[0];
     for (const note of Object.keys(NOTES)) assert.ok(prompt.includes(`- ${note}\n`), `${note} is listed as taken out`);
     let files;
     await run(repository(), ["CLAUDE.md"], async (job) => {
@@ -43,7 +43,7 @@ describe("a run", () => {
     writeFileSync(join(dir, "NEW.md"), "An uncommitted note about port 4000.\n");
     const seen = [];
     const { report, last } = await run(dir, [], judging(TRUTH, seen));
-    assert.equal(seen.some((s) => pathOf(s.prompt) === "NEW.md"), false);
+    assert.equal(seen.some((s) => pathsOf(s.prompt).includes("NEW.md")), false);
     assert.match(report, /It read the last commit\. Your uncommitted changes are not in it\./);
     assert.equal(last, "2 of 5 checkable claims false");
   });
@@ -53,36 +53,55 @@ describe("a run", () => {
     const extra = { "pkg/AGENTS.md": "Use `src/app.ts`.\n", ".claude/skills/ship/SKILL.md": "Run `npm test`.\n", "GUIDE.md": "Start at `src/app.ts`.\n", "LICENSE.md": "Free.\n", "vendor/lib/README.md": "Theirs.\n" };
     const { prose } = await run(repository(extra), ["--jobs", "1", "--limit", "20"], judging(TRUTH, seen));
     const order = ["CLAUDE.md", "AGENTS.md", "pkg/AGENTS.md", ".cursor/rules/app.mdc", "README.md", "GUIDE.md", ".claude/skills/ship/SKILL.md", "docs/guide.md", "docs/deep/queue.md"];
-    assert.deepEqual(seen.map((s) => pathOf(s.prompt)), order);
+    assert.deepEqual(seen.flatMap((s) => pathsOf(s.prompt)), order);
     assert.ok(prose.includes(`Read 9 notes: ${order.join(", ")} `));
+  });
+
+  it("packs short notes into one agent call, so a one-line note never costs a call of its own", async () => {
+    const seen = [];
+    const { logs, last } = await run(repository(), [], judging(TRUTH, seen));
+    assert.equal(seen.length, 1);
+    assert.deepEqual(pathsOf(seen[0].prompt), ["CLAUDE.md", "AGENTS.md", ".cursor/rules/app.mdc", "README.md", "docs/guide.md", "docs/deep/queue.md"]);
+    assert.deepEqual(asked(seen[0].prompt), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert.match(logs[0], /Reading 6 notes in 1 agent call, on opus\./);
+    assert.match(logs[1], /^ {2}1\/1 CLAUDE\.md, AGENTS\.md and 4 more: 3 true, 2 false$/);
+    assert.equal(last, "2 of 5 checkable claims false");
   });
 
   it("stops at the cap, and names what it left unread and how to read it", async () => {
     const seen = [];
-    const { prose, last, logs } = await run(repository(), ["--limit", "2", "--jobs", "1"], judging(TRUTH, seen));
-    assert.deepEqual(seen.map((s) => pathOf(s.prompt)), ["CLAUDE.md", "AGENTS.md"]);
-    assert.match(logs[0], /Reading 2 of 6 notes in 2 agent calls, on opus\./);
-    assert.match(prose, /Not read: \.cursor\/rules\/app\.mdc, README\.md, docs\/guide\.md, and 1 more\. A run makes at most 2 agent calls, to stay cheap\. Name the notes you want read, or pass --all\./);
+    const { prose, last, logs } = await run(repository(), ["--limit", "2", "--jobs", "1"], judging(TRUTH, seen), SMALL);
+    assert.deepEqual(seen.map((s) => pathsOf(s.prompt)), [["CLAUDE.md"], ["AGENTS.md", ".cursor/rules/app.mdc"]]);
+    assert.match(logs[0], /Reading 3 notes in 2 agent calls, on opus\./);
+    assert.match(prose, /Not read: README\.md, docs\/guide\.md, docs\/deep\/queue\.md\. A run makes at most 2 agent calls, to stay cheap\. Name the notes you want read, or pass --all\./);
     assert.equal(last, "1 of 2 checkable claims false");
   });
 
-  it("leaves a note too long for the calls that are left unread, reads a shorter one after it, and --all reads everything", async () => {
+  it("leaves a note too long for the calls that are left unread, reads the shorter ones after it, and --all reads everything", async () => {
     const long = Array.from({ length: 400 }, (_, n) => `Fact ${n} names \`src/app.ts\` and it is a long line of words.`).join("\n\n");
     const dir = repository({ "README.md": long });
     const seen = [];
-    const { report } = await run(dir, ["--limit", "4", "--jobs", "1"], judging(TRUTH, seen));
-    assert.deepEqual([...new Set(seen.map((s) => pathOf(s.prompt)))], ["CLAUDE.md", "AGENTS.md", ".cursor/rules/app.mdc", "docs/guide.md"]);
-    assert.match(report, /Not read: README\.md, docs\/deep\/queue\.md\./);
+    const { report } = await run(dir, ["--limit", "3", "--jobs", "1"], judging(TRUTH, seen));
+    assert.deepEqual(seen.map((s) => pathsOf(s.prompt)), [["CLAUDE.md", "AGENTS.md", ".cursor/rules/app.mdc", "docs/guide.md", "docs/deep/queue.md"]]);
+    assert.match(report, /Not read: README\.md\.\n/);
     const all = await run(dir, ["--all"]);
     assert.doesNotMatch(all.report, /Not read/);
     assert.equal(all.last, "1 of 403 checkable claims false");
+  });
+
+  it("leaves out a note with no statement, test fixtures, changelogs and templates", async () => {
+    const seen = [];
+    const { report } = await run(repository({ "docs/empty.md": "# Only a title\n", "test/fixtures/post.md": "The app listens on port 4000.\n", ".changeset/calm-cats.md": "The app listens on port 4000.\n", "changelogs/1.x.md": "The app listens on port 4000.\n", ".github/ISSUE_TEMPLATE.md": "The app listens on port 4000.\n" }), [], judging(TRUTH, seen));
+    assert.deepEqual(pathsOf(seen[0].prompt), ["CLAUDE.md", "AGENTS.md", ".cursor/rules/app.mdc", "README.md", "docs/guide.md", "docs/deep/queue.md"]);
+    assert.match(report, /Read 6 notes: /);
+    assert.doesNotMatch(report, /Not read|empty\.md|fixtures|changeset|changelogs|ISSUE_TEMPLATE/);
   });
 
   it("reads the notes that are named, whole and without the cap, and refuses one that is not in the commit", async () => {
     const dir = repository();
     const seen = [];
     const { report, last } = await run(join(dir, "docs"), ["guide.md", "../CHANGELOG.md", "--limit", "1"], judging(TRUTH, seen));
-    assert.deepEqual(seen.map((s) => pathOf(s.prompt)).sort(), ["CHANGELOG.md", "docs/guide.md"]);
+    assert.deepEqual(seen.flatMap((s) => pathsOf(s.prompt)).sort(), ["CHANGELOG.md", "docs/guide.md"]);
     assert.doesNotMatch(report, /Not read/);
     assert.equal(last, "1 of 2 checkable claims false");
     const refused = await run(dir, ["docs/none.md"], async () => assert.fail("no agent call"));
@@ -90,10 +109,10 @@ describe("a run", () => {
     assert.match(refused.logs[0], /Not in commit \w+: docs\/none\.md\./);
   });
 
-  it("--dry-run shows what a run would read, with its agent calls, and calls no agent", async () => {
-    const { code, report } = await run(repository(), ["--dry-run", "--limit", "2"], async () => assert.fail("no agent call"));
+  it("--dry-run shows what a run would read and its agent calls, and calls no agent", async () => {
+    const { code, report } = await run(repository(), ["--dry-run", "--limit", "2"], async () => assert.fail("no agent call"), SMALL);
     assert.equal(code, 0);
-    assert.match(report, /A run would read 2 notes in 2 agent calls, on opus:\n\n {2}CLAUDE\.md {4}1 call {5}3 statements\n {2}AGENTS\.md {4}1 call {6}1 statement\n\nNot read: \.cursor\/rules\/app\.mdc, README\.md, docs\/guide\.md, and 1 more\.\n/);
+    assert.match(report, /A run would read 3 notes in 2 agent calls, on opus:\n\n {2}CLAUDE\.md {17}3 statements\n {2}AGENTS\.md {18}1 statement\n {2}\.cursor\/rules\/app\.mdc {6}1 statement\n\nNot read: README\.md, docs\/guide\.md, docs\/deep\/queue\.md\.\n/);
   });
 
   it("shows the evidence one file to a line, with that file's lines together", async () => {
@@ -126,7 +145,7 @@ describe("a run", () => {
     const seen = [];
     const { last } = await run(repository({ "docs/long.md": long }), ["docs/long.md"], judging(TRUTH, seen));
     assert.ok(seen.length > 1);
-    assert.match(seen[0].prompt, /## The note: `docs\/long\.md` \(part 1 of \d+, lines 1 to \d+\)/);
+    assert.match(seen[0].prompt, /### `docs\/long\.md` \(part 1 of \d+, lines 1 to \d+\)/);
     assert.deepEqual(seen.flatMap((s) => asked(s.prompt)).sort((a, b) => a - b), Array.from({ length: 300 }, (_, n) => n + 1));
     assert.equal(last, "0 of 300 checkable claims false");
   });
@@ -210,7 +229,7 @@ describe("what the tool holds whatever the agent says", () => {
 
 describe("what a run says when there is nothing false to show", () => {
   it("says that no checked claim is false, and that this says nothing about the notes it did not read", async () => {
-    const { prose, last } = await run(repository(), ["--limit", "1"], judging(() => ({ verdict: "true", evidence: "src/app.ts:1" })));
+    const { prose, last } = await run(repository(), ["--limit", "1"], judging(() => ({ verdict: "true", evidence: "src/app.ts:1" })), SMALL);
     assert.match(prose, /No claim it checked is false\. That holds for the notes it read, at this commit\. It says nothing about the 5 notes it did not read\./);
     assert.doesNotMatch(prose, /disagree|Before you change/);
     assert.equal(last, "0 of 3 checkable claims false");
@@ -242,8 +261,8 @@ describe("saving and comparing runs", () => {
     const saved = JSON.parse(readFileSync(join(out, "run.json"), "utf8"));
     assert.equal(saved.tool, "claim-check");
     assert.deepEqual(saved.models, ["model-1"]);
-    assert.equal(saved.calls, 6);
-    assert.equal(saved.cost, 1.5);
+    assert.equal(saved.calls, 1);
+    assert.equal(saved.cost, 0.25);
     assert.deepEqual(saved.notes[0].statements, [
       { id: 1, line: 3, text: "The app listens on port 4000.", verdict: "false", says: "The app listens on port 3000.", evidence: "src/app.ts:1" },
       { id: 2, line: 3, text: "Run `npm test` before a commit.", verdict: "true", evidence: "package.json:3" },

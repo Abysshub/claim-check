@@ -165,12 +165,13 @@ export function statements(document) {
 export const mark = (id) => `⟦${id}⟧ `;
 
 /**
- * The note with each statement's number written before it. A mark holds no
- * line break, so every line keeps its number.
+ * The note with a mark written before each statement: its number plus `base`,
+ * so that the marks of several notes in one agent call never collide. A mark
+ * holds no line break, so every line keeps its number.
  */
-export function annotate(document, list) {
+export function annotate(document, list, base = 0) {
   let out = document;
-  for (const s of [...list].sort((a, b) => b.at - a.at)) out = out.slice(0, s.at) + mark(s.id) + out.slice(s.at);
+  for (const s of [...list].sort((a, b) => b.at - a.at)) out = out.slice(0, s.at) + mark(base + s.id) + out.slice(s.at);
   return out;
 }
 
@@ -218,13 +219,13 @@ export function split(text, max = PART_BYTES) {
 
 /**
  * A note ready for the agent: its statements, and its marked text in parts,
- * each with the numbers of the statements that start in it. A part that holds
- * no statement is left out.
+ * each with the marks of the statements that start in it. A statement's mark
+ * is its number plus `base`. A part that holds no statement is left out.
  */
-export function prepare(document, max = PART_BYTES) {
+export function prepare(document, max = PART_BYTES, base = 0) {
   const list = statements(document);
-  const parts = split(annotate(document, list), max)
-    .map((p) => ({ ...p, ids: list.filter((s) => s.line >= p.from && s.line <= p.to).map((s) => s.id) }))
-    .filter((p) => p.ids.length);
-  return { statements: list, parts };
+  const parts = split(annotate(document, list, base), max)
+    .map((p) => ({ ...p, marks: list.filter((s) => s.line >= p.from && s.line <= p.to).map((s) => base + s.id) }))
+    .filter((p) => p.marks.length);
+  return { statements: list, parts, base };
 }

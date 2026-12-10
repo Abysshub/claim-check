@@ -68,9 +68,16 @@ describe("cutting a note into statements", () => {
     const section = (n) => `## Section ${n}\n\n${Array.from({ length: 12 }, (_, k) => `Fact ${n}.${k} is about \`file${k}.ts\` and nothing else at all.`).join("\n\n")}\n\n`;
     const { statements: list, parts } = prepare(Array.from({ length: 6 }, (_, n) => section(n)).join(""), 1024);
     assert.ok(parts.length > 3);
-    assert.deepEqual(parts.flatMap((p) => p.ids), list.map((s) => s.id));
+    assert.deepEqual(parts.flatMap((p) => p.marks), list.map((s) => s.id));
     for (const p of parts.slice(1)) assert.match(p.text, /^## Section|^⟦\d+⟧ Fact/);
     for (const p of parts) assert.ok(Buffer.byteLength(p.text) <= 1024);
+  });
+
+  it("starts a note's marks after a base, so the notes of one agent call never share a mark", () => {
+    const { statements: list, parts } = prepare("Port 4000 it is. Run `npm test` first.\n", 8192, 40);
+    assert.deepEqual(list.map((s) => s.id), [1, 2]);
+    assert.deepEqual(parts[0].marks, [41, 42]);
+    assert.equal(parts[0].text, "⟦41⟧ Port 4000 it is. ⟦42⟧ Run `npm test` first.\n");
   });
 
   it("gives a note with no words no statements and no parts", () => {

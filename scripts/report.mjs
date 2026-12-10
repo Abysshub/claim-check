@@ -8,7 +8,7 @@
 const WIDTH = 78;
 const QUOTE = 280;
 
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const clip = (s, max = QUOTE) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
 /** Wraps a text to the terminal's width; every line after the first starts under the first one's text. */
@@ -123,15 +123,14 @@ function spent(result) {
   return [`This run: ${plural(result.calls, "agent call")}, ${time}${cost}.`];
 }
 
-/** What a run would read, for `--dry-run`: each note with its agent calls and statements, and what the cap leaves out. */
-export function preview({ repo, commit, model, limit, read, unread }) {
-  const calls = read.reduce((sum, n) => sum + n.calls, 0);
+/** What a run would read, for `--dry-run`: each note with its statements, the agent calls they pack into, and what the cap leaves out. */
+export function preview({ repo, commit, model, limit, calls, read, unread }) {
   const out = [`claim-check: ${repo} at ${commit}`, ""];
-  if (!read.length) out.push(...closing({ notes: [] }, {}));
+  if (!read.length) out.push(...closing({ notes: [] }, {}).flatMap((p) => wrap(p)));
   else {
     out.push(`A run would read ${plural(read.length, "note")} in ${plural(calls, "agent call")}, on ${model}:`, "");
-    const width = Math.max(...read.map((n) => n.path.length));
-    for (const n of read) out.push(`  ${n.path.padEnd(width)}  ${plural(n.calls, "call").padStart(8)}  ${plural(n.statements, "statement").padStart(15)}`);
+    const width = Math.min(60, Math.max(...read.map((n) => n.path.length)));
+    for (const n of read) out.push(`  ${n.path.padEnd(width)}  ${plural(n.statements, "statement").padStart(15)}`);
     if (unread.length) out.push("", ...wrapped(coverage({ notes: [], unread, limit })));
   }
   return `${out.join("\n")}\n`;

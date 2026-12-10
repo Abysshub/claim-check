@@ -14,9 +14,9 @@ const AGENT_NAMES = new Set(["CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrule
 const RULE_FOLDERS = /(^|\/)(\.(claude|cursor|windsurf|roo)\/rules|\.clinerules|\.kiro\/steering|\.github\/instructions)\//;
 const AGENT_FOLDERS = /(^|\/)\.(claude|cursor|windsurf|roo|kiro|codex|agents)\//;
 
-/** Notes that record the past or the law, or that belong to someone else's code: never read. */
-const NEVER_NAMES = /^(changelog|changes|history|releases?|release[-_]notes|licen[cs]e|notice|code[-_]of[-_]conduct|security|authors|contributors|pull[-_]request[-_]template)([-_.].*)?$/i;
-const NEVER_FOLDERS = /(^|\/)(node_modules|vendor|third[-_]party|dist|build|\.git|ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)\//;
+/** Notes that record the past or the law, that belong to someone else's code, or that are test data: never read. */
+const NEVER_NAMES = /^(changelog|changes|history|releases?|release[-_]notes|licen[cs]e|notice|cla|code[-_]of[-_]conduct|security|authors|contributors|pull[-_]request[-_]template|issue[-_]template)([-_.].*)?$/i;
+const NEVER_FOLDERS = /(^|\/)(node_modules|vendor|third[-_]party|dist|build|\.git|\.changeset|changelogs?|ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE|fixtures?|__fixtures__|testdata|test[-_]data|snapshots|__snapshots__)\//;
 
 const depth = (path) => path.split("/").length;
 const name = (path) => path.slice(path.lastIndexOf("/") + 1);
@@ -41,29 +41,57 @@ export function candidates(paths) {
     });
 }
 
+const bytesOf = (text) => Buffer.byteLength(text, "utf8");
+
 /**
- * Takes notes in order while their agent calls fit under `limit`. A note is
- * never cut by the cap: one that does not fit is left unread, and a shorter
- * one after it may still be read. The first note that needs a call is always
- * read, whatever its length, so a run never ends with nothing. A note too
- * long for the calls that are left is never opened.
+ * Takes notes in reading order and packs them into agent calls of at most
+ * `partBytes`, `limit` calls at most. A long note goes in parts, one call
+ * each; short notes share a call, so a one-line note never costs a call of
+ * its own. A note is never cut by the cap: one that does not fit is left
+ * unread, and a shorter one after it may still be read, until the last call
+ * is open and the next note does not fit in it. The first note is always
+ * read, whatever its length, so a run never ends with nothing. A note with
+ * no statement is left out, and one too long for what is left is never
+ * opened.
  * @param {string[]} paths in reading order
  * @param {number} limit the most agent calls, or Infinity
  * @param {(path: string) => number} sizeOf the note's size in bytes
- * @param {(path: string) => { parts: unknown[] }} cutOf the note cut into parts, one agent call each
+ * @param {(path: string, base: number) => ReturnType<import("./statements.mjs").prepare>} cutOf the note cut into parts, its marks starting after `base`
  */
 export function plan(paths, limit, sizeOf, cutOf, partBytes) {
   const read = [];
   const unread = [];
-  let calls = 0;
+  /** @type {{ bytes: number, pieces: { at: number, path: string, label: string, text: string, marks: number[] }[] }[]} */
+  const calls = [];
+  let marks = 0;
+  let full = false;
   for (const path of paths) {
     const bytes = sizeOf(path);
-    const left = calls > 0 ? limit - calls : Infinity;
-    const cut = Math.ceil(bytes / partBytes) > left ? null : cutOf(path);
-    if (cut && cut.parts.length <= left) {
-      read.push({ path, bytes, cut });
-      calls += cut.parts.length;
-    } else unread.push({ path, bytes });
+    const spare = limit - calls.length;
+    const open = calls.length ? partBytes - calls[calls.length - 1].bytes : 0;
+    const cut = full || (calls.length && Math.ceil(Math.max(0, bytes - open) / partBytes) > spare) ? null : cutOf(path, marks);
+    if (cut && !cut.statements.length) continue;
+    let added = 0;
+    let filled = partBytes - open;
+    for (const part of cut?.parts ?? []) {
+      const size = bytesOf(part.text);
+      if (filled + size > partBytes) [added, filled] = [added + 1, size];
+      else filled += size;
+    }
+    if (!cut || (calls.length && added > spare)) {
+      unread.push({ path, bytes });
+      full ||= spare === 0;
+      continue;
+    }
+    cut.parts.forEach((part, k) => {
+      const size = bytesOf(part.text);
+      if (!calls.length || calls[calls.length - 1].bytes + size > partBytes) calls.push({ bytes: 0, pieces: [] });
+      const call = calls[calls.length - 1];
+      call.bytes += size;
+      call.pieces.push({ at: read.length, path, label: cut.parts.length > 1 ? `part ${k + 1} of ${cut.parts.length}, lines ${part.from} to ${part.to}` : "", text: part.text, marks: part.marks });
+    });
+    read.push({ path, bytes, cut });
+    marks += cut.statements.length;
   }
-  return { read, unread };
+  return { read, unread, calls };
 }

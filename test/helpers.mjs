@@ -43,20 +43,20 @@ export function repository(extra = {}) {
   return dir;
 }
 
-/** The marks of the statements a prompt asks about: those named in its "only" line, else every mark of its note. */
+/** The notes of a prompt's call: each with its path, its part label and its marked text. */
+export function notesOf(prompt) {
+  const body = prompt.slice(prompt.lastIndexOf("## The notes"));
+  return [...body.matchAll(/### `([^`]+)`(?: \(([^)]*)\))?\n\n<note>\n([\s\S]*?)\n<\/note>/g)].map((m) => ({ path: m[1], label: m[2] ?? "", text: m[3] }));
+}
+
+export const pathsOf = (prompt) => notesOf(prompt).map((n) => n.path);
+
+/** The marks a prompt asks about: those named in its "only" line, else every mark of its notes. */
 export function asked(prompt) {
   const only = prompt.match(/Answer only for these marks: ([\d, ]+)\./);
   if (only) return only[1].split(", ").map(Number);
-  return [...prompt.slice(prompt.lastIndexOf("<note>")).matchAll(/⟦(\d+)⟧/g)].map((m) => Number(m[1]));
+  return notesOf(prompt).flatMap((n) => [...n.text.matchAll(/⟦(\d+)⟧/g)].map((m) => Number(m[1])));
 }
-
-/** The text that follows a mark in a prompt's note, up to the next mark or the line's end. */
-export function textOf(prompt, id) {
-  const note = prompt.slice(prompt.lastIndexOf("<note>"));
-  return note.slice(note.indexOf(`⟦${id}⟧`)).match(/^⟦\d+⟧ ([^\n⟦]*)/)[1].trim();
-}
-
-export const pathOf = (prompt) => prompt.match(/## The note: `([^`]+)`/)[1];
 
 /**
  * A fake agent. `judge(text, path)` gives a statement's row without its id,
@@ -65,12 +65,17 @@ export const pathOf = (prompt) => prompt.match(/## The note: `([^`]+)`/)[1];
 export function judging(judge, seen = []) {
   return async ({ room, prompt }) => {
     seen.push({ room, prompt });
+    const wanted = new Set(asked(prompt));
     const claims = [];
     const none = [];
-    for (const id of asked(prompt)) {
-      const row = judge(textOf(prompt, id), pathOf(prompt), { room, prompt, id });
-      if (row) claims.push({ id, ...row });
-      else none.push(id);
+    for (const note of notesOf(prompt)) {
+      for (const m of note.text.matchAll(/⟦(\d+)⟧ ([^\n⟦]*)/g)) {
+        const id = Number(m[1]);
+        if (!wanted.has(id)) continue;
+        const row = judge(m[2].trim(), note.path, { room, prompt, id });
+        if (row) claims.push({ id, ...row });
+        else none.push(id);
+      }
     }
     return { text: `Checked.\n${JSON.stringify({ claims, no_claim: none })}`, cost: 0.25, models: ["model-1"] };
   };
@@ -86,10 +91,13 @@ export const TRUTH = (text) => {
   return null;
 };
 
+/** A part size at which each of the fixture's notes fills an agent call of its own, bar the two shortest, which share one. */
+export const SMALL = 120;
+
 /** Runs the tool in `cwd` and returns its exit code, its report (and the report on one line, as `prose`), its last line and its progress lines. */
-export async function run(cwd, argv, agent = judging(TRUTH)) {
+export async function run(cwd, argv, agent = judging(TRUTH), partBytes = undefined) {
   let report = "";
   const logs = [];
-  const code = await main(argv, { cwd, agent, out: (text) => (report += text), log: (line) => logs.push(line) });
+  const code = await main(argv, { cwd, agent, partBytes, out: (text) => (report += text), log: (line) => logs.push(line) });
   return { code, report, logs, prose: report.replace(/\s+/g, " "), last: report.trimEnd().split("\n").pop() };
 }

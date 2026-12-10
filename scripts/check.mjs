@@ -1,6 +1,6 @@
 /**
- * One part of a note goes to the clean-room agent, and each of its statements
- * comes back with an answer. The tool holds two rules whatever the agent
+ * The notes of one call go to the clean-room agent, and each of their
+ * statements comes back with an answer. The tool holds two rules whatever the agent
  * says: every statement is answered or reported as unanswered, and a true or
  * false verdict counts only when its evidence can be opened in the room.
  */
@@ -29,15 +29,16 @@ export function submoduleNote(submodules = []) {
   return `\nThese folders are git submodules: ${submodules.map((p) => `\`${p}/\``).join(", ")}. Their content is another repository's and is not in your working directory, so each is an empty folder here. A claim about what is inside one cannot be checked: answer \`unsure\`, never \`false\`.\n`;
 }
 
-export function prompt({ path, part, note, removed, submodules, turns, only }) {
+/** The notes of one agent call, each under its path, between note tags. */
+const notesBlock = (pieces) => pieces.map((p) => `### \`${p.path}\`${p.label ? ` (${p.label})` : ""}\n\n<note>\n${p.text}\n</note>`).join("\n\n");
+
+export function prompt({ pieces, removed, submodules, turns, only }) {
   const values = {
-    path,
-    part: part ? ` (${part})` : "",
+    notes: notesBlock(pieces),
     only: only ? `\nAnswer only for these marks: ${only.join(", ")}. The others are already answered.\n` : "",
     removed: removedList(removed),
     submodules: submoduleNote(submodules),
     turns: String(turns),
-    note,
   };
   return TEMPLATE.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key]);
 }
@@ -79,14 +80,15 @@ export function settle(row, room) {
 }
 
 /**
- * Asks the agent about one part until every statement has an answer, `attempts`
- * calls at most. Each later call asks only for the statements still open.
- * Returns the answers by statement number; one with no answer is `unanswered`,
+ * Asks the agent about the notes of one call until every statement has an
+ * answer, `attempts` calls at most. Each later call asks only for the marks
+ * still open. Returns the answers by mark; one with no answer is `unanswered`,
  * with the last error when a call failed.
  */
-export async function checkPart(agent, { room, path, part, note, ids, removed, submodules, turns }, attempts = 3) {
+export async function checkCall(agent, { room, pieces, removed, submodules, turns }, attempts = 3) {
+  const marks = pieces.flatMap((p) => p.marks);
   const answers = new Map();
-  let open = [...ids];
+  let open = [...marks];
   let error = "";
   let cost = 0;
   let calls = 0;
@@ -94,7 +96,7 @@ export async function checkPart(agent, { room, path, part, note, ids, removed, s
   for (let n = 0; n < attempts && open.length; n++) {
     calls++;
     try {
-      const reply = await agent({ room, prompt: prompt({ path, part, note, removed, submodules, turns, only: open.length < ids.length ? open : null }) });
+      const reply = await agent({ room, prompt: prompt({ pieces, removed, submodules, turns, only: open.length < marks.length ? open : null }) });
       cost += reply.cost ?? 0;
       for (const m of reply.models ?? []) models.add(m);
       const { claims, none } = parseAnswer(reply.text);
