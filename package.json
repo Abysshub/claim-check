@@ -1,0 +1,16 @@
+{
+  "name": "claim-check",
+  "version": "0.1.0",
+  "description": "Counts the checkable claims in a repository's notes for agents that are false against its code.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "claim-check": "scripts/claim-check.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
