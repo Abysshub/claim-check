@@ -79,18 +79,19 @@ It never reads changelogs, licences, a code of conduct, test fixtures, or notes 
 
 ## What is measured, and what is not
 
-Read this before you trust the number.
+Read this before you trust the number. Everything here was measured on commit `04d4c0d` of this tool, with `opus`, which was `claude-opus-5-5` at the time.
 
-- **Measured: how many known false claims it finds.** A hand audit of one private repository had marked 18 claims in its notes as false. The tool marked 15 of them false in each of two runs. We read the code again for the ones it left. On two, the hand audit was wrong and the tool was right. One is a matter of reading. One was a plain miss, in one of the two runs.
-- **Measured: how far two runs agree.** Two runs on one commit judged 759 statements each. Both settled 352 of them as true or false, and gave the same verdict on 342 (97%). Another 77 were settled by one run only, because the other was unsure or saw no claim there. So the verdicts hold from run to run, and the count moves a little: 70 of 392 in one run, 72 of 389 in the other.
-- **Not measured: how often it calls a true claim false.** We checked eight of its other false marks by hand, in three repositories, and all eight held, but eight is not a measurement. It will be wrong sometimes. So take each false mark as a lead, not a ruling, and open the code line before you change a note.
-- **The number belongs to the model.** These figures are for `opus`, the default, which was `claude-opus-5-5` when we ran them. Another model gives other numbers, and we have not measured a smaller one.
+- **Measured: how many of its false marks hold.** We ran it on twelve well-known public repositories that keep agent notes, chosen by a rule we wrote down before the runs. It marked 79 claims false out of 1,702. Then each of the 79 was read against the code, by Claude in a separate pass with the code open. 69 hold on a plain reading. 8 are a matter of reading: for example, a list that is marked false because it is incomplete. 2 are wrong. So a false mark is a strong lead and not a ruling. Open the code line before you change a note.
+- **Measured: how many false claims it finds.** We ran two tests. In one public repository we changed twenty true claims in the notes so that they were false, and it marked all twenty. And a hand audit of one private repository had marked 18 claims false; the tool marked 13 and 15 of them in two runs. Two of those 18 are in fact true in the code, and the tool did not mark them.
+- **Measured: how far two runs agree.** We ran it twice on one commit of five repositories. Of the claims both runs settled, 98.7% to 100% got the same verdict, and the false share, the number a person would post, moved by 1.5 points at most. What does move is the count: between a sixth and a third of the claims were settled by one run only, because the other was unsure or saw no claim there.
+- **Not measured: what it misses in the wild.** The twenty planted claims were plain ones, a wrong name or a wrong number, and the private list is short. A subtle false claim about behaviour is harder to catch, and we have no count for those.
+- **The number belongs to the model.** Another model gives other numbers, and we have not measured a smaller one.
 - **The count depends on the cut.** One sentence is one claim, even when it holds two facts. It is false when any part of it is false.
-- **It sees one commit of one repository.** A note about another branch, another repository or a running system can look false when it is true. The tool tells the agent to answer "unsure" there, and the agent does not always do so.
+- **It sees one commit of one repository.** A note about another branch, another repository or a running system cannot be settled there. The tool tells the agent to answer "unsure", and the agent does not always do so.
 
 ## What it costs
 
-Each agent call spends your Claude usage. In our runs one call cost from about $0.15, on a small repository, to about $0.50, on a large one, at API prices. So a default run of 8 calls costs about $1 to $4. The report ends with what the run spent: its calls, its time and its cost.
+Each agent call spends your Claude usage. On the twelve public repositories a default run of 8 calls cost $1.23 to $2.79 at API prices, and took from 38 seconds to three and a half minutes. A large repository with long notes costs more for each call, about $0.45 in our own. The report ends with what the run spent: its calls, its time and its cost.
 
 ## What leaves your machine
 

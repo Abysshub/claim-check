@@ -20,7 +20,7 @@ describe("a run", () => {
     assert.equal(last, "2 of 5 checkable claims false");
   });
 
-  it("gives the agent a room that holds the code and no note or link, and tells it which notes were taken out", async () => {
+  it("gives the agent a room that holds the code and no note or link, and tells it which notes and links were taken out", async () => {
     const seen = [];
     await run(repository(), [], judging(TRUTH, seen));
     const walk = (dir, prefix = "") => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]));
@@ -28,7 +28,7 @@ describe("a run", () => {
     assert.equal(rooms.size, 1);
     assert.equal(existsSync([...rooms][0]), false, "the room is removed after the run");
     const { prompt } = seen[0];
-    for (const note of Object.keys(NOTES)) assert.ok(prompt.includes(`- ${note}\n`), `${note} is listed as taken out`);
+    for (const gone of [...Object.keys(NOTES), "outside"]) assert.ok(prompt.includes(`- ${gone}\n`), `${gone} is listed as taken out`);
     let files;
     await run(repository(), ["CLAUDE.md"], async (job) => {
       files = walk(job.room).sort();

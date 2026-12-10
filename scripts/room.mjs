@@ -32,10 +32,11 @@ export function tracked(dir, ref) {
 }
 
 /**
- * Builds the room in a fresh temp folder. Returns its path, the notes it took
- * out, and the commit's submodules, which git leaves as empty folders; the
- * caller removes the room. A symbolic link goes too, because it could lead
- * the agent out of the room.
+ * Builds the room in a fresh temp folder. Returns its path, what it took out,
+ * and the commit's submodules, which git leaves as empty folders; the caller
+ * removes the room. A symbolic link goes too, because it could lead the agent
+ * out of the room, and it is listed with the notes, so the agent knows that
+ * the path exists (a `CLAUDE.md` that links to `AGENTS.md` is common).
  */
 export function buildRoom(dir, ref) {
   const room = mkdtempSync(join(tmpdir(), "claim-check-room-"));
@@ -52,7 +53,7 @@ export function buildRoom(dir, ref) {
     if (mode === "160000") submodules.push(path);
     if (mode !== "120000" && !isNote(path)) continue;
     rmSync(join(room, path), { recursive: true, force: true });
-    if (mode !== "120000") removed.push(path);
+    removed.push(path);
   }
   return { room, removed, submodules };
 }
