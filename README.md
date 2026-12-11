@@ -91,7 +91,7 @@ Read this before you trust the number. Everything here was measured on commit `0
 
 ## What it costs
 
-Each agent call spends your Claude usage. On the twelve public repositories a default run of 8 calls cost $1.23 to $2.79 at API prices, and took from 38 seconds to three and a half minutes. A large repository with long notes costs more for each call, about $0.45 in our own. The report ends with what the run spent: its calls, its time and its cost.
+Each agent call spends your Claude usage. On a subscription it counts against your usage limits, with no extra charge. On an API key you pay for it: on the twelve public repositories a default run of 8 calls cost $1.23 to $2.79, and took from 38 seconds to three and a half minutes. A large repository with long notes costs more for each call, about $0.45 in our own. The report ends with what the run spent: its calls, its time and that price.
 
 ## What leaves your machine
 

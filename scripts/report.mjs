@@ -115,12 +115,14 @@ function closing(result, t) {
   ];
 }
 
+/** What the run spent. The dollar figure is the price of the same usage on an API key; a subscription pays it from its limits. */
 function spent(result) {
   if (!result.calls) return [];
   const minutes = Math.floor(result.seconds / 60);
   const time = minutes ? `${minutes} min ${Math.round(result.seconds % 60)} s` : `${Math.round(result.seconds)} s`;
-  const cost = result.cost ? `, about $${result.cost.toFixed(2)} at API prices` : "";
-  return [`This run: ${plural(result.calls, "agent call")}, ${time}${cost}.`];
+  const out = [`This run: ${plural(result.calls, "agent call")}, ${time}.`];
+  if (result.cost) out.push(...wrap(`On an API key that usage costs about $${result.cost.toFixed(2)}. On a subscription it counts against your usage limits, with no extra charge.`));
+  return out;
 }
 
 /** What a run would read, for `--dry-run`: each note with its statements, the agent calls they pack into, and what the cap leaves out. */

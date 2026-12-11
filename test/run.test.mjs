@@ -17,6 +17,7 @@ describe("a run", () => {
     assert.match(prose, /Before you change a note, open the code line beside it\. Each verdict is one model's reading of your code, and it can be wrong\. Where it is right, the note was most likely true on the day it was written\./);
     assert.match(report, /5 make a claim the code can settle: 3 true, 2 false\./);
     assert.match(report, /Not counted: 1 that the code alone could not settle\./);
+    assert.match(prose, /This run: 1 agent call, \d+ s\. On an API key that usage costs about \$0\.25\. On a subscription it counts against your usage limits, with no extra charge\./);
     assert.equal(last, "2 of 5 checkable claims false");
   });
 
